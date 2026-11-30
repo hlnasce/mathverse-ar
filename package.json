@@ -1,0 +1,12 @@
+{
+    "name": "mathverse-ar",
+    "version": "0.1.0",
+    "private": true,
+    "type": "module",
+    "description": "MATHVERSE AR — Missão 001: Laboratório dos Sólidos de Platão",
+    "scripts": {
+      "test": "node tests/run-tests.mjs",
+      "start": "npx --yes serve . -l 8080"
+    },
+    "engines": { "node": ">=18" }
+  }

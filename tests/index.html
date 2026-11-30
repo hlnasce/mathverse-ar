@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Testes — MATHVERSE AR</title>
+  <style>
+    body { font-family: system-ui, "Segoe UI", sans-serif; margin: 0; padding: 16px; background: #0b1220; color: #f1f5f9; line-height: 1.5; }
+    h1 { font-size: 1.3rem; margin: 0 0 8px; }
+    #summary { font-size: 1.1rem; font-weight: 700; margin: 0 0 16px; }
+    details { border: 1px solid #4a5f88; border-radius: 10px; margin-bottom: 8px; padding: 8px 12px; background: #16233d; }
+    summary { cursor: pointer; font-weight: 600; }
+    ul { margin: 8px 0 0; padding-left: 20px; }
+    li { margin: 2px 0; }
+    .ok { color: #86efac; }
+    .fail { color: #fca5a5; font-weight: 700; }
+    .detail { color: #c3cee0; font-size: 0.9rem; }
+  </style>
+</head>
+<body>
+  <h1>Testes de geometria dos sólidos de Platão</h1>
+  <p id="summary" aria-live="polite">Executando…</p>
+  <div id="results"></div>
+
+  <script type="module">
+    import { validateAll } from '../src/js/validation/validator.js';
+
+    const summary = document.getElementById('summary');
+    const box = document.getElementById('results');
+
+    function line(parent, ok, text, detail) {
+      const li = document.createElement('li');
+      li.className = ok ? 'ok' : 'fail';
+      li.textContent = (ok ? 'OK — ' : 'FALHOU — ') + text;
+      if (detail) {
+        const d = document.createElement('span');
+        d.className = 'detail';
+        d.textContent = '  (' + detail + ')';
+        li.appendChild(d);
+      }
+      parent.appendChild(li);
+    }
+
+    try {
+      const results = validateAll([1, 2.5, 0.37]);
+      let total = 0;
+      let failed = 0;
+
+      for (const r of results) {
+        const det = document.createElement('details');
+        const sum = document.createElement('summary');
+        sum.textContent = (r.ok ? 'OK' : 'FALHOU') + ' — ' + r.id + ' (a = ' + r.a + '), ' + r.checks.length + ' verificações';
+        det.appendChild(sum);
+        if (!r.ok) det.open = true;
+
+        const ul = document.createElement('ul');
+        for (const c of r.checks) {
+          total += 1;
+          if (!c.ok) failed += 1;
+          line(ul, c.ok, c.name, c.detail);
+        }
+        det.appendChild(ul);
+        box.appendChild(det);
+      }
+
+      const passed = total - failed;
+      summary.textContent = failed === 0
+        ? 'Todos os testes passaram: ' + passed + ' de ' + total + '.'
+        : failed + ' falharam. ' + passed + ' de ' + total + ' passaram.';
+      summary.className = failed === 0 ? 'ok' : 'fail';
+    } catch (err) {
+      console.error(err);
+      summary.className = 'fail';
+      summary.textContent = 'Erro ao executar os testes: ' + err.message;
+    }
+  </script>
+</body>
+</html>
