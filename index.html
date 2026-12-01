@@ -78,6 +78,19 @@
           </dl>
 
           <p id="lab-description" class="description"></p>
+          <div class="formulas" role="group" aria-labelledby="formulas-title">
+            <h3 id="formulas-title">Fórmulas</h3>
+            <label class="field">
+              <span>Medida da aresta (a)</span>
+              <input id="input-edge" type="number" inputmode="decimal" min="0.1" step="any" value="1">
+            </label>
+            <p id="formula-area-text" class="formula"></p>
+            <p id="formula-volume-text" class="formula"></p>
+            <dl class="results">
+              <div><dt>Área total</dt><dd id="result-area">–</dd></div>
+              <div><dt>Volume</dt><dd id="result-volume">–</dd></div>
+            </dl>
+          </div>
 
           <div class="chips" role="group" aria-label="Camadas e aparência">
             <button class="chip" type="button" data-toggle="faces" aria-pressed="true">Faces</button>

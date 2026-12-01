@@ -1,6 +1,7 @@
 import { CATALOG, SOLID_IDS } from '../data/catalog.js';
 import { createSolid } from '../geometry/solids.js';
 import { storage } from '../core/storage.js';
+import { FORMULAS, totalArea, volume } from '../math/formulas.js';
 
 const YEARS = [
   '6º ano', '7º ano', '8º ano', '9º ano',
@@ -226,6 +227,7 @@ export class App {
     this.el('btn-back').addEventListener('click', () => this._showHome());
     this.el('btn-prev').addEventListener('click', () => this._step(-1));
     this.el('btn-next').addEventListener('click', () => this._step(1));
+    this.el('input-edge').addEventListener('input', () => this._renderFormulas());
 
     for (const chip of this.doc.querySelectorAll('[data-toggle]')) {
       chip.addEventListener('click', () => {
@@ -273,10 +275,24 @@ export class App {
     this.el('count-edges').textContent = String(this.solid.edges.length);
     this.el('count-vertices').textContent = String(this.solid.vertices.length);
     this.el('lab-description').textContent = def.description;
+    this._renderFormulas();
     this.el('lab-viewer').setAttribute(
       'aria-label',
       `${def.name}, sólido tridimensional com ${F} faces, ${E} arestas e ${V} vértices.`
     );
+  }
+
+  _renderFormulas() {
+    const id = this.currentId;
+    const f = FORMULAS[id];
+    const a = Number(this.el('input-edge').value);
+    const ok = Number.isFinite(a) && a > 0;
+    const fmt = (n) => n.toLocaleString('pt-BR', { maximumFractionDigits: 4 });
+
+    this.el('formula-area-text').textContent = f.areaText;
+    this.el('formula-volume-text').textContent = f.volumeText;
+    this.el('result-area').textContent = ok ? fmt(totalArea(id, a)) : 'Digite uma aresta maior que 0';
+    this.el('result-volume').textContent = ok ? fmt(volume(id, a)) : 'Digite uma aresta maior que 0';
   }
 
   _announce(text) {
