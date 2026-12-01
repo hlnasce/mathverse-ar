@@ -70,6 +70,32 @@ export class SolidViewer {
     };
     document.addEventListener('visibilitychange', this._onVisibility);
 
+    this.onPick = null; // função que o app define para receber o toque
+    this._solid = null;
+    this._triFace = [];
+    this._raycaster = new THREE.Raycaster();
+    this._down = null;
+    this._onPointerDown = (e) => {
+      if (e.button !== 0) return;
+      if (this._down) { this._down.cancel = true; return; } // segundo dedo: é pinça
+      this._down = { x: e.clientX, y: e.clientY, t: performance.now(), id: e.pointerId, cancel: false };
+    };
+    this._onPointerUp = (e) => {
+      const d = this._down;
+      if (!d || d.id !== e.pointerId) return;
+      this._down = null;
+      const moved = Math.hypot(e.clientX - d.x, e.clientY - d.y);
+      if (d.cancel || moved > 8 || performance.now() - d.t > 600) return; // arrasto, pinça ou toque longo
+      const result = this.pick(e.clientX, e.clientY, e.pointerType !== 'mouse');
+      console.log('Toque em:', result);
+      if (this.onPick) this.onPick(result);
+    };
+    this._onPointerCancel = () => { this._down = null; };
+    const el = this.renderer.domElement;
+    el.addEventListener('pointerdown', this._onPointerDown);
+    el.addEventListener('pointerup', this._onPointerUp);
+    el.addEventListener('pointercancel', this._onPointerCancel);
+
     this._applyState();
   }
 
@@ -150,8 +176,85 @@ export class SolidViewer {
     this._pristine = false;
   }
 
+  // Descobre o que está sob o toque: vértice, aresta, face, ou null (espaço vazio).
+  pick(clientX, clientY, touch = true) {
+    const solid = this._solid;
+    if (!solid) return null;
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    if (!rect.width || !rect.height) return null;
+    const px = clientX - rect.left;
+    const py = clientY - rect.top;
+    this.camera.updateMatrixWorld();
+
+    // Face atingida pelo raio: também diz o que está na frente do sólido.
+    let faceId = null;
+    let faceDist = Infinity;
+    if (this.layers.faces.visible) {
+      const ndc = new THREE.Vector2((px / rect.width) * 2 - 1, -(py / rect.height) * 2 + 1);
+      this._raycaster.setFromCamera(ndc, this.camera);
+      const hit = this._raycaster.intersectObjects(this.layers.faces.children, false)[0];
+      if (hit) {
+        faceId = this._triFace[hit.faceIndex];
+        faceDist = hit.distance;
+      }
+    }
+
+    const hidesBack = this.layers.faces.visible && !this.state.transparent;
+    const tol = solid.edgeLength * 0.3;
+    const cam = this.camera.position;
+    const isFront = (d) => !hidesBack || faceDist === Infinity || d <= faceDist + tol;
+    const project = (p) => {
+      const v = p.clone().project(this.camera);
+      return new THREE.Vector2(((v.x + 1) / 2) * rect.width, ((1 - v.y) / 2) * rect.height);
+    };
+    const touchPt = new THREE.Vector2(px, py);
+
+    // 1) Vértice mais próximo do toque.
+    if (this.layers.vertices.visible) {
+      let best = null;
+      let bestD = touch ? 24 : 12;
+      for (const v of solid.vertices) {
+        const p = new THREE.Vector3(...v.position);
+        const d = project(p).distanceTo(touchPt);
+        if (d < bestD && isFront(cam.distanceTo(p))) {
+          best = v.id;
+          bestD = d;
+        }
+      }
+      if (best !== null) return { type: 'vertex', id: best };
+    }
+
+    // 2) Aresta mais próxima do toque.
+    if (this.layers.edges.visible) {
+      let best = null;
+      let bestD = touch ? 16 : 8;
+      for (const e of solid.edges) {
+        const p3 = new THREE.Vector3(...solid.vertices[e.vertices[0]].position);
+        const q3 = new THREE.Vector3(...solid.vertices[e.vertices[1]].position);
+        const a = project(p3);
+        const ab = project(q3).sub(a);
+        const len2 = ab.lengthSq();
+        const t = len2 ? THREE.MathUtils.clamp(touchPt.clone().sub(a).dot(ab) / len2, 0, 1) : 0;
+        const d = a.clone().add(ab.multiplyScalar(t)).distanceTo(touchPt);
+        if (d < bestD && isFront(cam.distanceTo(p3.clone().lerp(q3, t)))) {
+          best = e.id;
+          bestD = d;
+        }
+      }
+      if (best !== null) return { type: 'edge', id: best };
+    }
+
+    // 3) Face.
+    if (faceId !== null) return { type: 'face', id: faceId };
+    return null;
+  }
+
   dispose() {
     this.unmount();
+    const el = this.renderer.domElement;
+    el.removeEventListener('pointerdown', this._onPointerDown);
+    el.removeEventListener('pointerup', this._onPointerUp);
+    el.removeEventListener('pointercancel', this._onPointerCancel);
     document.removeEventListener('visibilitychange', this._onVisibility);
     this._disposeContent();
     Object.values(this.materials).forEach((m) => m.dispose());
@@ -184,12 +287,15 @@ export class SolidViewer {
 
   _build(solid) {
     const a = solid.edgeLength;
+    this._solid = solid;
+    this._triFace = [];
 
     // Faces: normais explícitas por face (sombreamento plano correto).
     const positions = [];
     const normals = [];
     for (const face of solid.faces) {
       for (const tri of face.triangles) {
+        this._triFace.push(face.id);
         for (const vi of tri) {
           positions.push(...solid.vertices[vi].position);
           normals.push(...face.normal);
