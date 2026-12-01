@@ -2,77 +2,125 @@
 <html lang="pt-BR">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Testes — MATHVERSE AR</title>
-  <style>
-    body { font-family: system-ui, "Segoe UI", sans-serif; margin: 0; padding: 16px; background: #0b1220; color: #f1f5f9; line-height: 1.5; }
-    h1 { font-size: 1.3rem; margin: 0 0 8px; }
-    #summary { font-size: 1.1rem; font-weight: 700; margin: 0 0 16px; }
-    details { border: 1px solid #4a5f88; border-radius: 10px; margin-bottom: 8px; padding: 8px 12px; background: #16233d; }
-    summary { cursor: pointer; font-weight: 600; }
-    ul { margin: 8px 0 0; padding-left: 20px; }
-    li { margin: 2px 0; }
-    .ok { color: #86efac; }
-    .fail { color: #fca5a5; font-weight: 700; }
-    .detail { color: #c3cee0; font-size: 0.9rem; }
-  </style>
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0b1220">
+  <title>MATHVERSE AR — Laboratório dos Sólidos de Platão</title>
+  <link rel="stylesheet" href="src/css/styles.css">
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+    }
+  }
+  </script>
 </head>
 <body>
-  <h1>Testes de geometria dos sólidos de Platão</h1>
-  <p id="summary" aria-live="polite">Executando…</p>
-  <div id="results"></div>
+  <a class="skip-link" href="#main">Pular para o conteúdo</a>
 
-  <script type="module">
-    import { validateAll } from '../src/js/validation/validator.js';
+  <main id="main">
+    <!-- TELA INICIAL -->
+    <section id="screen-home" class="screen" aria-labelledby="home-title">
+      <header class="brand">
+        <p class="brand__name">MATHVERSE <span>AR</span></p>
+        <p class="brand__slogan">A Matemática além do papel.</p>
+      </header>
 
-    const summary = document.getElementById('summary');
-    const box = document.getElementById('results');
+      <h1 id="home-title" tabindex="-1">Missão 001 · Laboratório dos Sólidos de Platão</h1>
 
-    function line(parent, ok, text, detail) {
-      const li = document.createElement('li');
-      li.className = ok ? 'ok' : 'fail';
-      li.textContent = (ok ? 'OK — ' : 'FALHOU — ') + text;
-      if (detail) {
-        const d = document.createElement('span');
-        d.className = 'detail';
-        d.textContent = '  (' + detail + ')';
-        li.appendChild(d);
-      }
-      parent.appendChild(li);
-    }
+      <div id="home-viewer" class="viewer viewer--hero" role="img" aria-label="Sólido geométrico em rotação"></div>
 
-    try {
-      const results = validateAll([1, 2.5, 0.37]);
-      let total = 0;
-      let failed = 0;
+      <div id="solid-picker" class="solid-picker" role="group" aria-label="Escolha um sólido de Platão"></div>
+      <p id="home-caption" class="caption" aria-live="polite"></p>
 
-      for (const r of results) {
-        const det = document.createElement('details');
-        const sum = document.createElement('summary');
-        sum.textContent = (r.ok ? 'OK' : 'FALHOU') + ' — ' + r.id + ' (a = ' + r.a + '), ' + r.checks.length + ' verificações';
-        det.appendChild(sum);
-        if (!r.ok) det.open = true;
+      <div class="settings">
+        <label class="field">
+          <span>Ano escolar</span>
+          <select id="select-year"></select>
+        </label>
+        <label class="field">
+          <span>Nível de aprendizagem</span>
+          <select id="select-level"></select>
+        </label>
+      </div>
 
-        const ul = document.createElement('ul');
-        for (const c of r.checks) {
-          total += 1;
-          if (!c.ok) failed += 1;
-          line(ul, c.ok, c.name, c.detail);
-        }
-        det.appendChild(ul);
-        box.appendChild(det);
-      }
+      <div class="progress">
+        <label for="progress-bar" id="progress-label">Sólidos explorados: 0 de 5</label>
+        <progress id="progress-bar" max="5" value="0"></progress>
+      </div>
 
-      const passed = total - failed;
-      summary.textContent = failed === 0
-        ? 'Todos os testes passaram: ' + passed + ' de ' + total + '.'
-        : failed + ' falharam. ' + passed + ' de ' + total + ' passaram.';
-      summary.className = failed === 0 ? 'ok' : 'fail';
-    } catch (err) {
-      console.error(err);
-      summary.className = 'fail';
-      summary.textContent = 'Erro ao executar os testes: ' + err.message;
-    }
-  </script>
+      <button id="btn-start" class="btn btn--primary" type="button">INICIAR EXPLORAÇÃO</button>
+      <button id="btn-achievements" class="btn btn--ghost" type="button" aria-disabled="true">
+        Conquistas — disponível na Etapa 6
+      </button>
+      <p id="home-status" class="sr-only" aria-live="polite"></p>
+    </section>
+
+    <!-- LABORATÓRIO 3D -->
+    <section id="screen-lab" class="screen" aria-labelledby="lab-title" hidden>
+      <header class="lab-header">
+        <button id="btn-back" class="btn btn--icon" type="button" aria-label="Voltar à tela inicial">←</button>
+        <h2 id="lab-title" tabindex="-1"></h2>
+        <div class="lab-nav">
+          <button id="btn-prev" class="btn btn--icon" type="button" aria-label="Sólido anterior">‹</button>
+          <button id="btn-next" class="btn btn--icon" type="button" aria-label="Próximo sólido">›</button>
+        </div>
+      </header>
+
+      <div class="lab-body">
+        <div id="lab-viewer" class="viewer" role="img" aria-label=""></div>
+
+        <div class="panel">
+          <dl class="counts">
+            <div><dt>Faces</dt><dd id="count-faces">–</dd></div>
+            <div><dt>Arestas</dt><dd id="count-edges">–</dd></div>
+            <div><dt>Vértices</dt><dd id="count-vertices">–</dd></div>
+          </dl>
+
+          <p id="euler-text" class="formula"></p>
+
+          <p id="lab-description" class="description"></p>
+          <div class="formulas" role="group" aria-labelledby="formulas-title">
+            <h3 id="formulas-title">Fórmulas</h3>
+            <label class="field">
+              <span>Medida da aresta (a)</span>
+              <input id="input-edge" type="number" inputmode="decimal" min="0.1" step="any" value="1">
+            </label>
+            <p id="formula-area-text" class="formula"></p>
+            <p id="formula-volume-text" class="formula"></p>
+            <dl class="results">
+              <div><dt>Área total</dt><dd id="result-area">–</dd></div>
+              <div><dt>Volume</dt><dd id="result-volume">–</dd></div>
+            </dl>
+          </div>
+
+          <div class="chips" role="group" aria-label="Camadas e aparência">
+            <button class="chip" type="button" data-toggle="faces" aria-pressed="true">Faces</button>
+            <button class="chip" type="button" data-toggle="edges" aria-pressed="true">Arestas</button>
+            <button class="chip" type="button" data-toggle="vertices" aria-pressed="false">Vértices</button>
+            <button class="chip" type="button" data-toggle="transparent" aria-pressed="false">Transparência</button>
+            <button class="chip" type="button" data-toggle="autoRotate" aria-pressed="false">Girar sozinho</button>
+          </div>
+
+          <div class="colors" role="group" aria-label="Cor do sólido"></div>
+
+          <div class="pad" role="group" aria-label="Controles de visualização (alternativa aos gestos)">
+            <button class="btn btn--icon" type="button" data-nudge="up" aria-label="Girar para cima">▲</button>
+            <button class="btn btn--icon" type="button" data-nudge="left" aria-label="Girar para a esquerda">◀</button>
+            <button class="btn btn--icon" type="button" data-nudge="down" aria-label="Girar para baixo">▼</button>
+            <button class="btn btn--icon" type="button" data-nudge="right" aria-label="Girar para a direita">▶</button>
+            <button class="btn btn--icon" type="button" data-zoom="in" aria-label="Aproximar">+</button>
+            <button class="btn btn--icon" type="button" data-zoom="out" aria-label="Afastar">−</button>
+          </div>
+
+          <button id="btn-reset" class="btn btn--secondary" type="button">Restaurar visão inicial</button>
+          <p class="hint">Arraste para girar · pinça para ampliar · dois dedos para mover.</p>
+          <p id="lab-status" class="sr-only" aria-live="polite"></p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script type="module" src="src/js/main.js"></script>
 </body>
 </html>

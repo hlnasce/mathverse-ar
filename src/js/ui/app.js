@@ -270,10 +270,16 @@ export class App {
   _renderLab() {
     const def = CATALOG[this.currentId];
     const { F, E, V } = def.expected;
+    const nF = this.solid.faces.length;
+    const nE = this.solid.edges.length;
+    const nV = this.solid.vertices.length;
+
     this.el('lab-title').textContent = def.name;
-    this.el('count-faces').textContent = String(this.solid.faces.length);
-    this.el('count-edges').textContent = String(this.solid.edges.length);
-    this.el('count-vertices').textContent = String(this.solid.vertices.length);
+    this.el('count-faces').textContent = String(nF);
+    this.el('count-edges').textContent = String(nE);
+    this.el('count-vertices').textContent = String(nV);
+    this.el('euler-text').textContent =
+      `Relação de Euler: V − A + F = ${nV} − ${nE} + ${nF} = ${nV - nE + nF}`;
     this.el('lab-description').textContent = def.description;
     this._renderFormulas();
     this.el('lab-viewer').setAttribute(
