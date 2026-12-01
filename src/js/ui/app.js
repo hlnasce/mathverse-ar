@@ -31,11 +31,17 @@ const NUDGES = {
   right: [-STEP, 0],
 };
 
+const SELECTION_DEFAULT_TITLE = 'Toque no sólido';
+const SELECTION_DEFAULT_TEXT = 'Toque em uma face, em uma aresta ou em um vértice para ver o que ele é.';
+
+const fmt = (n) => n.toLocaleString('pt-BR', { maximumFractionDigits: 4 });
+
 export class App {
   constructor(doc) {
     this.doc = doc;
     this.viewer = null;
     this.solid = null;
+    this.selection = null;
     this.currentId = SOLID_IDS[0];
     this.color = COLORS[0].hex;
     this.year = YEARS[0];
@@ -87,6 +93,7 @@ export class App {
       const { SolidViewer } = await import('../engine/viewer.js');
       if (!SolidViewer.isSupported()) throw new Error('WebGL indisponível');
       this.viewer = new SolidViewer();
+      this.viewer.onPick = (result) => this._onPick(result);
     } catch (err) {
       console.error('Visualização 3D indisponível:', err);
       this.viewer = null;
@@ -173,6 +180,8 @@ export class App {
     storage.set('solid', id);
 
     if (this.viewer) this.viewer.setSolid(this.solid);
+    this.selection = null;
+    this._renderSelection();
 
     for (const btn of this.doc.querySelectorAll('.solid-btn')) {
       btn.setAttribute('aria-pressed', String(btn.dataset.solid === id));
@@ -180,6 +189,85 @@ export class App {
     this.el('home-caption').textContent = CATALOG[id].summary;
 
     if (this.screen === 'lab') this._renderLab();
+  }
+
+  /* ---------------- seleção de face, aresta e vértice ---------------- */
+
+  _onPick(result) {
+    this.selection = result;
+    this._renderSelection();
+  }
+
+  _clearSelection() {
+    this.selection = null;
+    if (this.viewer) this.viewer.select(null);
+    this._renderSelection();
+  }
+
+  _renderSelection() {
+    const title = this.el('selection-title');
+    const text = this.el('selection-text');
+    const sel = this.selection;
+    const solid = this.solid;
+
+    if (!sel || !solid) {
+      title.textContent = SELECTION_DEFAULT_TITLE;
+      text.textContent = SELECTION_DEFAULT_TEXT;
+      return;
+    }
+
+    const a = Number(this.el('input-edge').value);
+    const ok = Number.isFinite(a) && a > 0;
+    const scale = ok ? a / solid.edgeLength : 0;
+    const pos = (i) => solid.vertices[i].position;
+    const nF = solid.faces.length;
+    const nE = solid.edges.length;
+    const warn = 'Digite uma medida de aresta maior que 0 para ver o valor.';
+
+    if (sel.type === 'face') {
+      const face = solid.faces[sel.id];
+      if (!face) return;
+      let area = 0;
+      for (const tri of face.triangles) {
+        const [p, q, r] = tri.map(pos);
+        const u = [q[0] - p[0], q[1] - p[1], q[2] - p[2]];
+        const v = [r[0] - p[0], r[1] - p[1], r[2] - p[2]];
+        area += Math.hypot(
+          u[1] * v[2] - u[2] * v[1],
+          u[2] * v[0] - u[0] * v[2],
+          u[0] * v[1] - u[1] * v[0],
+        ) / 2;
+      }
+      area *= scale * scale;
+      const sides = face.triangles.length + 2;
+      const names = { 3: 'triângulo equilátero', 4: 'quadrado', 5: 'pentágono regular' };
+      const shape = names[sides] || `polígono de ${sides} lados`;
+      title.textContent = 'Face';
+      text.textContent =
+        `Formato: ${shape}, com ${sides} lados. ` +
+        (ok ? `Área: ${fmt(area)}. ` : `${warn} `) +
+        `Uma face é uma região plana que forma uma "parede" do sólido. ` +
+        `Este sólido tem ${nF} faces iguais a esta` +
+        (ok ? `, e a soma das áreas delas dá a área total: ${fmt(totalArea(this.currentId, a))}.` : '.');
+    } else if (sel.type === 'edge') {
+      const e = solid.edges[sel.id];
+      if (!e) return;
+      const p = pos(e.vertices[0]);
+      const q = pos(e.vertices[1]);
+      const len = Math.hypot(q[0] - p[0], q[1] - p[1], q[2] - p[2]) * scale;
+      title.textContent = 'Aresta';
+      text.textContent =
+        (ok ? `Comprimento: ${fmt(len)}. ` : `${warn} `) +
+        `Uma aresta é o segmento onde duas faces se encontram. ` +
+        `Nos sólidos de Platão, as ${nE} arestas têm o mesmo comprimento.`;
+    } else if (sel.type === 'vertex') {
+      const edgesAt = solid.edges.filter((e) => e.vertices.includes(sel.id)).length;
+      const facesAt = solid.faces.filter((f) => f.triangles.some((t) => t.includes(sel.id))).length;
+      title.textContent = 'Vértice';
+      text.textContent =
+        `Neste vértice se encontram ${edgesAt} arestas e ${facesAt} faces. ` +
+        `Um vértice é um ponto onde as arestas se encontram, ou seja, um canto do sólido.`;
+    }
   }
 
   /* ---------------- laboratório ---------------- */
@@ -227,7 +315,10 @@ export class App {
     this.el('btn-back').addEventListener('click', () => this._showHome());
     this.el('btn-prev').addEventListener('click', () => this._step(-1));
     this.el('btn-next').addEventListener('click', () => this._step(1));
-    this.el('input-edge').addEventListener('input', () => this._renderFormulas());
+    this.el('input-edge').addEventListener('input', () => {
+      this._renderFormulas();
+      this._renderSelection();
+    });
 
     for (const chip of this.doc.querySelectorAll('[data-toggle]')) {
       chip.addEventListener('click', () => {
@@ -293,7 +384,6 @@ export class App {
     const f = FORMULAS[id];
     const a = Number(this.el('input-edge').value);
     const ok = Number.isFinite(a) && a > 0;
-    const fmt = (n) => n.toLocaleString('pt-BR', { maximumFractionDigits: 4 });
 
     this.el('formula-area-text').textContent = f.areaText;
     this.el('formula-volume-text').textContent = f.volumeText;
@@ -309,6 +399,7 @@ export class App {
 
   _showHome() {
     this.screen = 'home';
+    this._clearSelection();
     this.el('screen-lab').hidden = true;
     this.el('screen-home').hidden = false;
     if (this.viewer) {
