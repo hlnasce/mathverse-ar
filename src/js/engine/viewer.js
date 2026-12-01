@@ -44,11 +44,19 @@ export class SolidViewer {
       }),
       edge: new THREE.MeshStandardMaterial({ color: '#e2e8f0', roughness: 0.4, metalness: 0.2 }),
       vertex: new THREE.MeshStandardMaterial({ color: '#fbbf24', roughness: 0.35, metalness: 0.2 }),
+      // Materiais do destaque (elemento selecionado).
+      hlFace: new THREE.MeshBasicMaterial({
+        color: '#f472b6',
+        polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1,
+      }),
+      hlEdge: new THREE.MeshBasicMaterial({ color: '#fb923c' }),
+      hlVertex: new THREE.MeshBasicMaterial({ color: '#ef4444' }),
     };
 
     this.group = new THREE.Group();
     this.layers = { faces: new THREE.Group(), edges: new THREE.Group(), vertices: new THREE.Group() };
-    this.group.add(this.layers.faces, this.layers.edges, this.layers.vertices);
+    this.highlight = new THREE.Group();
+    this.group.add(this.layers.faces, this.layers.edges, this.layers.vertices, this.highlight);
     this.scene.add(this.group);
 
     this.state = {
@@ -71,6 +79,7 @@ export class SolidViewer {
     document.addEventListener('visibilitychange', this._onVisibility);
 
     this.onPick = null; // função que o app define para receber o toque
+    this.selection = null; // elemento selecionado: { type, id } ou null
     this._solid = null;
     this._triFace = [];
     this._raycaster = new THREE.Raycaster();
@@ -87,7 +96,7 @@ export class SolidViewer {
       const moved = Math.hypot(e.clientX - d.x, e.clientY - d.y);
       if (d.cancel || moved > 8 || performance.now() - d.t > 600) return; // arrasto, pinça ou toque longo
       const result = this.pick(e.clientX, e.clientY, e.pointerType !== 'mouse');
-      console.log('Toque em:', result);
+      this.select(result);
       if (this.onPick) this.onPick(result);
     };
     this._onPointerCancel = () => { this._down = null; };
@@ -249,6 +258,63 @@ export class SolidViewer {
     return null;
   }
 
+  // Destaca o elemento escolhido. select(null) remove o destaque.
+  select(sel) {
+    this.clearSelection();
+    const solid = this._solid;
+    if (!sel || !solid) return;
+    const a = solid.edgeLength;
+    let mesh = null;
+
+    if (sel.type === 'face') {
+      const face = solid.faces[sel.id];
+      if (!face) return;
+      const off = a * 0.006; // levanta um pouco para não brigar com a face de baixo
+      const pos = [];
+      for (const tri of face.triangles) {
+        for (const vi of tri) {
+          const p = solid.vertices[vi].position;
+          pos.push(
+            p[0] + face.normal[0] * off,
+            p[1] + face.normal[1] * off,
+            p[2] + face.normal[2] * off,
+          );
+        }
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      mesh = new THREE.Mesh(geo, this.materials.hlFace);
+    } else if (sel.type === 'edge') {
+      const e = solid.edges[sel.id];
+      if (!e) return;
+      const p = new THREE.Vector3(...solid.vertices[e.vertices[0]].position);
+      const q = new THREE.Vector3(...solid.vertices[e.vertices[1]].position);
+      const dir = q.clone().sub(p);
+      const len = dir.length();
+      mesh = new THREE.Mesh(new THREE.CylinderGeometry(a * 0.035, a * 0.035, 1, 12, 1), this.materials.hlEdge);
+      mesh.position.copy(p).add(q).multiplyScalar(0.5);
+      mesh.scale.set(1, len, 1);
+      mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize());
+    } else if (sel.type === 'vertex') {
+      const v = solid.vertices[sel.id];
+      if (!v) return;
+      mesh = new THREE.Mesh(new THREE.SphereGeometry(a * 0.07, 20, 14), this.materials.hlVertex);
+      mesh.position.set(...v.position);
+    }
+
+    if (!mesh) return;
+    this.highlight.add(mesh);
+    this.selection = { type: sel.type, id: sel.id };
+  }
+
+  clearSelection() {
+    for (const child of [...this.highlight.children]) {
+      this.highlight.remove(child);
+      child.geometry.dispose();
+    }
+    this.selection = null;
+  }
+
   dispose() {
     this.unmount();
     const el = this.renderer.domElement;
@@ -335,6 +401,7 @@ export class SolidViewer {
   }
 
   _disposeContent() {
+    this.clearSelection();
     for (const layer of Object.values(this.layers)) layer.clear();
     this._geometries.forEach((g) => g.dispose());
     this._geometries = [];
