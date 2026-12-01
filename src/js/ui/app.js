@@ -1,5 +1,6 @@
 import { CATALOG, SOLID_IDS } from '../data/catalog.js';
 import { createSolid } from '../geometry/solids.js';
+import { unfoldSolid } from '../geometry/unfold.js';
 import { storage } from '../core/storage.js';
 import { FORMULAS, totalArea, volume } from '../math/formulas.js';
 
@@ -23,7 +24,7 @@ const COLORS = [
   { name: 'Violeta', hex: '#a78bfa' },
 ];
 
-const STEP = 0.3; // radianos por toque nos botões de giro
+const STEP = 0.3;
 const NUDGES = {
   up: [0, STEP],
   down: [0, -STEP],
@@ -33,6 +34,7 @@ const NUDGES = {
 
 const SELECTION_DEFAULT_TITLE = 'Toque no sólido';
 const SELECTION_DEFAULT_TEXT = 'Toque em uma face, em uma aresta ou em um vértice para ver o que ele é.';
+const SVG_NS = 'http://www.w3.org/2000/svg';
 
 const fmt = (n) => n.toLocaleString('pt-BR', { maximumFractionDigits: 4 });
 
@@ -188,7 +190,10 @@ export class App {
     }
     this.el('home-caption').textContent = CATALOG[id].summary;
 
-    if (this.screen === 'lab') this._renderLab();
+    if (this.screen === 'lab') {
+      this._renderLab();
+      if (!this.el('unfold-viewer').hidden) this._renderUnfolding();
+    }
   }
 
   /* ---------------- seleção de face, aresta e vértice ---------------- */
@@ -320,6 +325,8 @@ export class App {
       this._renderSelection();
     });
 
+    this.el('btn-unfold').addEventListener('click', () => this._toggleUnfolding());
+
     for (const chip of this.doc.querySelectorAll('[data-toggle]')) {
       chip.addEventListener('click', () => {
         const key = chip.dataset.toggle;
@@ -347,6 +354,82 @@ export class App {
       if (this.viewer) this.viewer.resetView();
       this._announce('Visão inicial restaurada.');
     });
+  }
+
+  _toggleUnfolding() {
+    const button = this.el('btn-unfold');
+    const area = this.el('unfold-viewer');
+    const show = area.hidden;
+
+    area.hidden = !show;
+    button.setAttribute('aria-expanded', String(show));
+    button.textContent = show ? 'Ocultar planificação' : 'Mostrar planificação';
+
+    if (show) {
+      this._renderUnfolding();
+      area.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      this._announce('Planificação exibida.');
+    } else {
+      this._announce('Planificação ocultada.');
+    }
+  }
+
+  _renderUnfolding() {
+    const area = this.el('unfold-viewer');
+    const unfolding = unfoldSolid(this.solid);
+    const allPoints = unfolding.faces.flatMap((face) => face.vertices);
+    const minX = Math.min(...allPoints.map((point) => point.x));
+    const maxX = Math.max(...allPoints.map((point) => point.x));
+    const minY = Math.min(...allPoints.map((point) => point.y));
+    const maxY = Math.max(...allPoints.map((point) => point.y));
+    const spanX = Math.max(maxX - minX, 1e-6);
+    const spanY = Math.max(maxY - minY, 1e-6);
+    const pad = Math.max(spanX, spanY) * 0.08;
+    const width = spanX + pad * 2;
+    const height = spanY + pad * 2;
+
+    const svg = this.doc.createElementNS(SVG_NS, 'svg');
+    svg.setAttribute('viewBox', `${minX - pad} ${-maxY - pad} ${width} ${height}`);
+    svg.setAttribute('role', 'img');
+    svg.setAttribute('aria-label', `Planificação de ${CATALOG[this.currentId].name}`);
+
+    const background = this.doc.createElementNS(SVG_NS, 'rect');
+    background.setAttribute('x', String(minX - pad));
+    background.setAttribute('y', String(-maxY - pad));
+    background.setAttribute('width', String(width));
+    background.setAttribute('height', String(height));
+    background.setAttribute('fill', '#f8fafc');
+    svg.appendChild(background);
+
+    for (const face of unfolding.faces) {
+      const polygon = this.doc.createElementNS(SVG_NS, 'polygon');
+      const points = face.vertices
+        .map(({ x, y }) => `${x},${-y}`)
+        .join(' ');
+      polygon.setAttribute('points', points);
+      polygon.setAttribute('fill', this.color);
+      polygon.setAttribute('fill-opacity', '0.72');
+      polygon.setAttribute('stroke', '#0f172a');
+      polygon.setAttribute('stroke-width', String(this.solid.edgeLength * 0.025));
+      polygon.setAttribute('stroke-linejoin', 'round');
+      svg.appendChild(polygon);
+
+      const centerX = face.vertices.reduce((sum, point) => sum + point.x, 0) / face.vertices.length;
+      const centerY = face.vertices.reduce((sum, point) => sum + point.y, 0) / face.vertices.length;
+      const label = this.doc.createElementNS(SVG_NS, 'text');
+      label.setAttribute('x', String(centerX));
+      label.setAttribute('y', String(-centerY));
+      label.setAttribute('text-anchor', 'middle');
+      label.setAttribute('dominant-baseline', 'central');
+      label.setAttribute('font-size', String(this.solid.edgeLength * 0.18));
+      label.setAttribute('font-family', 'system-ui, sans-serif');
+      label.setAttribute('font-weight', '700');
+      label.setAttribute('fill', '#0f172a');
+      label.textContent = String(face.id + 1);
+      svg.appendChild(label);
+    }
+
+    area.replaceChildren(svg);
   }
 
   _step(delta) {

@@ -68,7 +68,26 @@
       </header>
 
       <div class="lab-body">
-        <div id="lab-viewer" class="viewer" role="img" aria-label=""></div>
+        <div class="lab-visuals">
+          <div id="lab-viewer" class="viewer" role="img" aria-label=""></div>
+
+          <button
+            id="btn-unfold"
+            class="btn btn--secondary"
+            type="button"
+            aria-expanded="false"
+            aria-controls="unfold-viewer"
+          >
+            Mostrar planificação
+          </button>
+          <div
+            id="unfold-viewer"
+            class="viewer unfold-viewer"
+            role="img"
+            aria-label="Planificação do sólido"
+            hidden
+          ></div>
+        </div>
 
         <div class="panel">
           <div id="selection-info" class="selection-info" aria-live="polite">
