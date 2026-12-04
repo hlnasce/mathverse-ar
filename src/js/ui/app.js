@@ -2,7 +2,7 @@ import { CATALOG, SOLID_IDS } from '../data/catalog.js';
 import { createSolid } from '../geometry/solids.js';
 import { unfoldSolid } from '../geometry/unfold.js';
 import { storage } from '../core/storage.js';
-import { FORMULAS, totalArea, volume } from '../math/formulas.js';
+import { FORMULAS, totalArea, volume, faceArea } from '../math/formulas.js';
 
 const YEARS = [
   '6º ano', '7º ano', '8º ano', '9º ano',
@@ -25,6 +25,9 @@ const COLORS = [
 ];
 
 const STEP = 0.3;
+const EDGE_MIN = 0.1;
+const EDGE_MAX = 5;
+const EDGE_STEP = 0.1;
 const NUDGES = {
   up: [0, STEP],
   down: [0, -STEP],
@@ -32,11 +35,20 @@ const NUDGES = {
   right: [-STEP, 0],
 };
 
+const UNIT_LABELS = {
+  m: 'm',
+  cm: 'cm',
+  mm: 'mm',
+};
+
 const SELECTION_DEFAULT_TITLE = 'Toque no sólido';
 const SELECTION_DEFAULT_TEXT = 'Toque em uma face, em uma aresta ou em um vértice para ver o que ele é.';
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
-const fmt = (n) => n.toLocaleString('pt-BR', { maximumFractionDigits: 4 });
+const fmt = (n, precision = 4) =>
+  n.toLocaleString('pt-BR', { maximumFractionDigits: precision });
+
+const cleanNumber = (n) => Number(n.toFixed(10));
 
 export class App {
   constructor(doc) {
@@ -49,6 +61,10 @@ export class App {
     this.year = YEARS[0];
     this.level = LEVELS[0].id;
     this.explored = new Set();
+    this.edgeLength = 1;
+    this.unit = 'm';
+    this.precision = 4;
+    this.showDevelopment = false;
     this.lab = { faces: true, edges: true, vertices: false, transparent: false, autoRotate: false };
   }
 
@@ -85,7 +101,11 @@ export class App {
     if (LEVELS.some((l) => l.id === level)) this.level = level;
 
     const explored = storage.get('explored', []);
-    if (Array.isArray(explored)) explored.filter((x) => SOLID_IDS.includes(x)).forEach((x) => this.explored.add(x));
+    if (Array.isArray(explored)) {
+      explored
+        .filter((x) => SOLID_IDS.includes(x))
+        .forEach((x) => this.explored.add(x));
+    }
   }
 
   /* ---------------- visualizador ---------------- */
@@ -174,11 +194,56 @@ export class App {
     this._updateProgress();
   }
 
+  /* ---------------- aresta, unidade e precisão ---------------- */
+
+  _readEdgeValue() {
+    const value = Number(this.el('input-edge').value);
+    return Number.isFinite(value) && value >= EDGE_MIN && value <= EDGE_MAX
+      ? value
+      : null;
+  }
+
+  _setEdge(value, source = 'input') {
+    if (!Number.isFinite(value)) return;
+
+    const bounded = Math.min(EDGE_MAX, Math.max(EDGE_MIN, value));
+    const rounded = cleanNumber(Math.round(bounded / EDGE_STEP) * EDGE_STEP);
+    this.edgeLength = rounded;
+
+    const input = this.el('input-edge');
+    const slider = this.el('slider-edge');
+
+    input.value = String(rounded);
+    slider.value = String(rounded);
+    this.el('edge-value').textContent = fmt(rounded, 1);
+
+    this.solid = createSolid(this.currentId, rounded);
+    if (this.viewer) this.viewer.setSolid(this.solid);
+
+    this._renderFormulas();
+    this._renderSelection();
+
+    if (this.screen === 'lab' && !this.el('unfold-viewer').hidden) {
+      this._renderUnfolding();
+    }
+
+    if (source === 'slider') {
+      this._announce(`Aresta ajustada para ${fmt(rounded, 1)} ${this.unit}.`);
+    }
+  }
+
+  _formatMeasure(value, power = 1) {
+    const suffix = power === 1
+      ? UNIT_LABELS[this.unit]
+      : `${UNIT_LABELS[this.unit]}${power === 2 ? '²' : '³'}`;
+    return `${fmt(value, this.precision)} ${suffix}`;
+  }
+
   /* ---------------- sólido atual ---------------- */
 
   _setSolid(id) {
     this.currentId = id;
-    this.solid = createSolid(id, 1);
+    this.solid = createSolid(id, this.edgeLength);
     storage.set('solid', id);
 
     if (this.viewer) this.viewer.setSolid(this.solid);
@@ -221,17 +286,18 @@ export class App {
       return;
     }
 
-    const a = Number(this.el('input-edge').value);
-    const ok = Number.isFinite(a) && a > 0;
+    const a = this._readEdgeValue();
+    const ok = a !== null;
     const scale = ok ? a / solid.edgeLength : 0;
     const pos = (i) => solid.vertices[i].position;
     const nF = solid.faces.length;
     const nE = solid.edges.length;
-    const warn = 'Digite uma medida de aresta maior que 0 para ver o valor.';
+    const warn = 'Digite uma medida de aresta entre 0,1 e 5 para ver o valor.';
 
     if (sel.type === 'face') {
       const face = solid.faces[sel.id];
       if (!face) return;
+
       let area = 0;
       for (const tri of face.triangles) {
         const [p, q, r] = tri.map(pos);
@@ -244,34 +310,40 @@ export class App {
         ) / 2;
       }
       area *= scale * scale;
+
       const sides = face.triangles.length + 2;
       const names = { 3: 'triângulo equilátero', 4: 'quadrado', 5: 'pentágono regular' };
       const shape = names[sides] || `polígono de ${sides} lados`;
+
       title.textContent = 'Face';
       text.textContent =
         `Formato: ${shape}, com ${sides} lados. ` +
-        (ok ? `Área: ${fmt(area)}. ` : `${warn} `) +
-        `Uma face é uma região plana que forma uma "parede" do sólido. ` +
+        (ok ? `Área: ${this._formatMeasure(area, 2)}. ` : `${warn} `) +
+        'Uma face é uma região plana que forma uma "parede" do sólido. ' +
         `Este sólido tem ${nF} faces iguais a esta` +
-        (ok ? `, e a soma das áreas delas dá a área total: ${fmt(totalArea(this.currentId, a))}.` : '.');
+        (ok ? `, e a soma das áreas delas dá a área total: ${this._formatMeasure(totalArea(this.currentId, a), 2)}.` : '.');
     } else if (sel.type === 'edge') {
-      const e = solid.edges[sel.id];
-      if (!e) return;
-      const p = pos(e.vertices[0]);
-      const q = pos(e.vertices[1]);
+      const edge = solid.edges[sel.id];
+      if (!edge) return;
+      const p = pos(edge.vertices[0]);
+      const q = pos(edge.vertices[1]);
       const len = Math.hypot(q[0] - p[0], q[1] - p[1], q[2] - p[2]) * scale;
+
       title.textContent = 'Aresta';
       text.textContent =
-        (ok ? `Comprimento: ${fmt(len)}. ` : `${warn} `) +
-        `Uma aresta é o segmento onde duas faces se encontram. ` +
+        (ok ? `Comprimento: ${this._formatMeasure(len)}. ` : `${warn} `) +
+        'Uma aresta é o segmento onde duas faces se encontram. ' +
         `Nos sólidos de Platão, as ${nE} arestas têm o mesmo comprimento.`;
     } else if (sel.type === 'vertex') {
-      const edgesAt = solid.edges.filter((e) => e.vertices.includes(sel.id)).length;
-      const facesAt = solid.faces.filter((f) => f.triangles.some((t) => t.includes(sel.id))).length;
+      const edgesAt = solid.edges.filter((edge) => edge.vertices.includes(sel.id)).length;
+      const facesAt = solid.faces.filter((face) =>
+        face.triangles.some((triangle) => triangle.includes(sel.id))
+      ).length;
+
       title.textContent = 'Vértice';
       text.textContent =
         `Neste vértice se encontram ${edgesAt} arestas e ${facesAt} faces. ` +
-        `Um vértice é um ponto onde as arestas se encontram, ou seja, um canto do sólido.`;
+        'Um vértice é um ponto onde as arestas se encontram, ou seja, um canto do sólido.';
     }
   }
 
@@ -320,9 +392,52 @@ export class App {
     this.el('btn-back').addEventListener('click', () => this._showHome());
     this.el('btn-prev').addEventListener('click', () => this._step(-1));
     this.el('btn-next').addEventListener('click', () => this._step(1));
+
     this.el('input-edge').addEventListener('input', () => {
+      const value = this._readEdgeValue();
+      if (value !== null) this._setEdge(value);
+      else {
+        this._renderFormulas();
+        this._renderSelection();
+      }
+    });
+
+    this.el('input-edge').addEventListener('change', () => {
+      const value = this._readEdgeValue();
+      if (value === null) {
+        this.el('input-edge').value = String(this.edgeLength);
+        this._announce(`A medida deve estar entre ${EDGE_MIN} e ${EDGE_MAX}.`);
+      } else {
+        this._setEdge(value);
+      }
+    });
+
+    this.el('slider-edge').addEventListener('input', () => {
+      this._setEdge(Number(this.el('slider-edge').value), 'slider');
+    });
+
+    this.el('select-unit').addEventListener('change', () => {
+      this.unit = this.el('select-unit').value;
       this._renderFormulas();
       this._renderSelection();
+      this._announce(`Unidade alterada para ${UNIT_LABELS[this.unit]}.`);
+    });
+
+    this.el('select-precision').addEventListener('change', () => {
+      this.precision = Number(this.el('select-precision').value);
+      this._renderFormulas();
+      this._renderSelection();
+    });
+
+    this.el('btn-development').addEventListener('click', () => {
+      this.showDevelopment = !this.showDevelopment;
+      const panel = this.el('formula-development');
+      panel.hidden = !this.showDevelopment;
+      this.el('btn-development').setAttribute('aria-expanded', String(this.showDevelopment));
+      this.el('btn-development').textContent = this.showDevelopment
+        ? 'Ocultar desenvolvimento'
+        : 'Mostrar desenvolvimento';
+      if (this.showDevelopment) this._renderDevelopment();
     });
 
     this.el('btn-unfold').addEventListener('click', () => this._toggleUnfolding());
@@ -465,13 +580,47 @@ export class App {
   _renderFormulas() {
     const id = this.currentId;
     const f = FORMULAS[id];
-    const a = Number(this.el('input-edge').value);
-    const ok = Number.isFinite(a) && a > 0;
+    const a = this._readEdgeValue();
+    const ok = a !== null;
 
     this.el('formula-area-text').textContent = f.areaText;
     this.el('formula-volume-text').textContent = f.volumeText;
-    this.el('result-area').textContent = ok ? fmt(totalArea(id, a)) : 'Digite uma aresta maior que 0';
-    this.el('result-volume').textContent = ok ? fmt(volume(id, a)) : 'Digite uma aresta maior que 0';
+
+    if (!ok) {
+      const message = `Digite uma aresta entre ${EDGE_MIN} e ${EDGE_MAX}`;
+      this.el('result-face-area').textContent = message;
+      this.el('result-area').textContent = message;
+      this.el('result-volume').textContent = message;
+      return;
+    }
+
+    this.el('result-face-area').textContent = this._formatMeasure(faceArea(id, a), 2);
+    this.el('result-area').textContent = this._formatMeasure(totalArea(id, a), 2);
+    this.el('result-volume').textContent = this._formatMeasure(volume(id, a), 3);
+
+    if (this.showDevelopment) this._renderDevelopment();
+  }
+
+  _renderDevelopment() {
+    const a = this._readEdgeValue();
+    if (a === null) {
+      this.el('development-area').textContent = 'Insira uma medida válida de aresta para ver o desenvolvimento.';
+      this.el('development-volume').textContent = '';
+      return;
+    }
+
+    const f = FORMULAS[this.currentId];
+    const aText = fmt(a, this.precision);
+    const a2 = fmt(a * a, this.precision);
+    const a3 = fmt(a * a * a, this.precision);
+    const area = fmt(totalArea(this.currentId, a), this.precision);
+    const vol = fmt(volume(this.currentId, a), this.precision);
+
+    this.el('development-area').textContent =
+      `Área total: ${f.areaText.replaceAll('a²', `(${aText})²`)} = ${area} ${UNIT_LABELS[this.unit]}². Substituição: ${aText}² = ${a2}.`;
+
+    this.el('development-volume').textContent =
+      `Volume: ${f.volumeText.replaceAll('a³', `(${aText})³`)} = ${vol} ${UNIT_LABELS[this.unit]}³. Substituição: ${aText}³ = ${a3}.`;
   }
 
   _announce(text) {
